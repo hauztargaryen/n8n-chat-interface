@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>n8n Chat Interface</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body, html, #root { height: 100%; overflow: hidden; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect } = React;
+
+        // Lucide Icons as inline SVG components
+        const Send = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+        );
+
+        const Loader2 = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+            </svg>
+        );
+
+        const RefreshCw = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+        );
+
+        const Download = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+        );
+
+        const Copy = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+        );
+
+        const Check = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+        );
+
+        function ChatInterface() {
+            const [messages, setMessages] = useState([]);
+            const [input, setInput] = useState('');
+            const [isLoading, setIsLoading] = useState(false);
+            const [webhookUrl, setWebhookUrl] = useState('');
+            const [showSettings, setShowSettings] = useState(true);
+            const [copied, setCopied] = useState(false);
+            const messagesEndRef = useRef(null);
+            const inputRef = useRef(null);
+
+            const scrollToBottom = () => {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            };
+
+            useEffect(() => {
+                scrollToBottom();
+            }, [messages]);
+
+            useEffect(() => {
+                const saved = localStorage.getItem('n8n_webhook_url');
+                if (saved) {
+                    setWebhookUrl(saved);
+                    setShowSettings(false);
+                }
+            }, []);
+
+            const saveWebhookUrl = (url) => {
+                localStorage.setItem('n8n_webhook_url', url);
+                setShowSettings(false);
+            };
+
+            const sendMessage = async () => {
+                if (!input.trim() || isLoading || !webhookUrl) return;
+
+                const userMessage = { role: 'user', content: input.trim(), timestamp: new Date() };
+                setMessages(prev => [...prev, userMessage]);
+                setInput('');
+                setIsLoading(true);
+
+                try {
+                    const response = await fetch(webhookUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            message: userMessage.content,
+                            chatHistory: messages,
+                            timestamp: userMessage.timestamp
+                        }),
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    
+                    const assistantMessage = {
+                        role: 'assistant',
+                        content: data.output || data.response || data.message || JSON.stringify(data),
+                        timestamp: new Date()
+                    };
+
+                    setMessages(prev => [...prev, assistantMessage]);
+                } catch (error) {
+                    const errorMessage = {
+                        role: 'error',
+                        content: `Failed to get response: ${error.message}`,
+                        timestamp: new Date()
+                    };
+                    setMessages(prev => [...prev, errorMessage]);
+                } finally {
+                    setIsLoading(false);
+                    inputRef.current?.focus();
+                }
+            };
+
+            const clearChat = () => {
+                setMessages([]);
+            };
+
+            const exportChat = () => {
+                const chatText = messages.map(m => 
+                    `[${m.role.toUpperCase()}] ${new Date(m.timestamp).toLocaleString()}\n${m.content}\n`
+                ).join('\n');
+                
+                const blob = new Blob([chatText], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `chat-export-${new Date().toISOString().split('T')[0]}.txt`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            };
+
+            const copyMessage = (content) => {
+                navigator.clipboard.writeText(content);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+            };
+
+            if (showSettings) {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+                        <div className="bg-slate-800 rounded-2xl shadow-2xl p-8 max-w-md w-full border border-slate-700">
+                            <h1 className="text-3xl font-bold text-white mb-2">n8n Chat Interface</h1>
+                            <p className="text-slate-400 mb-6">Connect to your n8n webhook to get started</p>
+                            
+                            <div>
+                                <label className="block text-sm font-medium text-slate-300 mb-2">
+                                    Webhook URL
+                                </label>
+                                <input
+                                    type="url"
+                                    value={webhookUrl}
+                                    onChange={(e) => setWebhookUrl(e.target.value)}
+                                    placeholder="https://your-n8n-instance.com/webhook/..."
+                                    className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent mb-4"
+                                />
+                                
+                                <button
+                                    onClick={() => webhookUrl && saveWebhookUrl(webhookUrl)}
+                                    disabled={!webhookUrl}
+                                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    Connect
+                                </button>
+                            </div>
+                            
+                            <div className="mt-6 p-4 bg-slate-700 rounded-lg">
+                                <p className="text-xs text-slate-400 mb-2">
+                                    <strong className="text-slate-300">Setup Instructions:</strong>
+                                </p>
+                                <ol className="text-xs text-slate-400 space-y-1 list-decimal list-inside">
+                                    <li>Create a Webhook node in n8n</li>
+                                    <li>Set method to POST</li>
+                                    <li>Copy the webhook URL</li>
+                                    <li>Paste it above and connect</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="flex flex-col h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+                    {/* Header */}
+                    <div className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex items-center justify-between">
+                        <div>
+                            <h1 className="text-xl font-bold text-white">n8n Chat</h1>
+                            <p className="text-xs text-slate-400 mt-0.5">Connected to workflow</p>
+                        </div>
+                        <div className="flex gap-2">
+                            <button
+                                onClick={exportChat}
+                                disabled={messages.length === 0}
+                                className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Export chat"
+                            >
+                                <Download size={20} />
+                            </button>
+                            <button
+                                onClick={clearChat}
+                                disabled={messages.length === 0}
+                                className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Clear chat"
+                            >
+                                <RefreshCw size={20} />
+                            </button>
+                            <button
+                                onClick={() => setShowSettings(true)}
+                                className="px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors text-sm"
+                            >
+                                Settings
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Messages */}
+                    <div className="flex-1 overflow-y-auto px-4 py-6">
+                        <div className="max-w-3xl mx-auto space-y-6">
+                            {messages.length === 0 && (
+                                <div className="text-center py-12">
+                                    <div className="inline-block p-4 bg-slate-800 rounded-full mb-4">
+                                        <Send size={32} className="text-slate-600" />
+                                    </div>
+                                    <h2 className="text-2xl font-bold text-white mb-2">Start a conversation</h2>
+                                    <p className="text-slate-400">Send a message to begin chatting with your n8n workflow</p>
+                                </div>
+                            )}
+                            
+                            {messages.map((msg, idx) => (
+                                <div
+                                    key={idx}
+                                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                                >
+                                    <div
+                                        className={`max-w-[80%] rounded-2xl px-5 py-3 ${
+                                            msg.role === 'user'
+                                                ? 'bg-blue-600 text-white'
+                                                : msg.role === 'error'
+                                                ? 'bg-red-900 text-red-200 border border-red-700'
+                                                : 'bg-slate-800 text-slate-100 border border-slate-700'
+                                        }`}
+                                    >
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="whitespace-pre-wrap break-words flex-1">{msg.content}</div>
+                                            {msg.role === 'assistant' && (
+                                                <button
+                                                    onClick={() => copyMessage(msg.content)}
+                                                    className="flex-shrink-0 p-1 hover:bg-slate-700 rounded transition-colors"
+                                                    title="Copy message"
+                                                >
+                                                    {copied ? (
+                                                        <Check size={16} className="text-green-400" />
+                                                    ) : (
+                                                        <Copy size={16} className="text-slate-400" />
+                                                    )}
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className={`text-xs mt-2 ${
+                                            msg.role === 'user' ? 'text-blue-200' : 'text-slate-500'
+                                        }`}>
+                                            {new Date(msg.timestamp).toLocaleTimeString()}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                            
+                            {isLoading && (
+                                <div className="flex justify-start">
+                                    <div className="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-3">
+                                        <Loader2 className="animate-spin text-slate-400" size={20} />
+                                    </div>
+                                </div>
+                            )}
+                            
+                            <div ref={messagesEndRef} />
+                        </div>
+                    </div>
+
+                    {/* Input */}
+                    <div className="border-t border-slate-700 bg-slate-800 px-4 py-4">
+                        <div className="max-w-3xl mx-auto">
+                            <div className="flex gap-3">
+                                <input
+                                    ref={inputRef}
+                                    type="text"
+                                    value={input}
+                                    onChange={(e) => setInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            sendMessage();
+                                        }
+                                    }}
+                                    placeholder="Type your message..."
+                                    className="flex-1 px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                    disabled={isLoading}
+                                />
+                                <button
+                                    onClick={sendMessage}
+                                    disabled={!input.trim() || isLoading}
+                                    className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium flex items-center gap-2"
+                                >
+                                    {isLoading ? (
+                                        <Loader2 className="animate-spin" size={20} />
+                                    ) : (
+                                        <Send size={20} />
+                                    )}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<ChatInterface />, document.getElementById('root'));
+    </script>
+</body>
+</html>
